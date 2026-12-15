@@ -31,31 +31,32 @@ A kid-friendly, offline-first math practice web app (PWA) built for **Microsoft 
 - [x] Add sample 4th/5th grade question switcher + answer entry bar + local save preview so pen feel can be tested on the Surface right away
 - [x] Initialize Git repository for private GitHub sync
 
-### Phase 2 — 4th & 5th Grade Math Engine & Practice Sessions *(Next)*
-- [ ] Procedural generators for 4th grade topics:
+### Phase 2 — 4th & 5th Grade Math Engine & Practice Sessions *(Complete)*
+- [x] Procedural generators for 4th grade topics:
   - Multi-digit addition & subtraction (with regrouping)
   - Multi-digit multiplication (up to 4×1 and 2×2)
   - Long division (with and without remainders)
   - Place value, rounding & comparing numbers
   - Fractions (equivalent, comparing, adding/subtracting like denominators, mixed numbers)
   - Area & perimeter of rectangles
-- [ ] Procedural generators for 5th grade topics:
+- [x] Procedural generators for 5th grade topics:
   - Multi-digit multiplication (3×2) & 2-digit divisor long division
   - Fractions (unlike denominators, multiplying & dividing fractions)
   - Decimals (place value, rounding, add/subtract/multiply/divide)
   - Order of operations (PEMDAS)
   - Volume of rectangular prisms
   - Multi-step word problems
-- [ ] Practice session runner: N questions per session, answer validation (including fractions/remainders/decimals), and automatic saving of strokes + PNG snapshot per question in IndexedDB
+- [x] Practice session runner: N questions per session, answer validation (including fractions/remainders/decimals), and automatic saving of strokes + PNG snapshot per question in IndexedDB
 
-### Phase 3 — Kid Profiles & Parent Curriculum Builder
-- [ ] Multiple child profiles (e.g., 4th grader & 5th grader) with avatar/color
-- [ ] PIN-protected Parent Dashboard
-- [ ] Curriculum skill toggles & difficulty controls per child
-- [ ] Daily practice set builder (pick question count & topic mix)
-- [ ] Custom Question Editor (add custom math problems & word problems with expected answers and optional hints)
+### Phase 3 — Kid Profiles & Parent Curriculum Builder *(Complete)*
+- [x] Multiple child profiles (e.g., 4th grader & 5th grader) with avatar/color
+- [x] PIN-protected Parent Dashboard
+- [x] Curriculum skill toggles & difficulty controls per child
+- [x] Daily practice set builder (pick question count & topic mix)
+- [x] IXL Skill Recommendation Matcher (paste one or more IXL skill recommendations like *"Estimate sums and differences of decimals using benchmarks."* to match exact sub-skill generators, preview sample questions, and launch focused IXL practice sets offline)
+- [x] Custom Question Editor (add custom math problems & word problems with expected answers and optional hints)
 
-### Phase 4 — Parent Review & Progress Tracking
+### Phase 4 — Parent Review & Progress Tracking *(Next)*
 - [ ] Session history list with scores, date, time spent, and accuracy by topic
 - [ ] Side-by-side review of every answered question and the child's saved handwritten scratchpad (filterable to "Missed / Needs Review")
 - [ ] Stroke playback or annotated view to see *how* the child worked through a problem
