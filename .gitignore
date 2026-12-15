@@ -1,0 +1,8 @@
+# OS & Editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+
+# Local backups / exports
+*.backup.json

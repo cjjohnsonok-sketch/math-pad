@@ -1,0 +1,18 @@
+{
+  "name": "MathPad — 4th & 5th Grade Math",
+  "short_name": "MathPad",
+  "description": "Offline-first 4th & 5th grade math practice scratchpad for Microsoft Surface tablets with Surface Pen.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#F3F6FA",
+  "theme_color": "#1E3A5F",
+  "icons": [
+    {
+      "src": "assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
