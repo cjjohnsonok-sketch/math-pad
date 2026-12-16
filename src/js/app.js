@@ -61,6 +61,7 @@
       hintBtn: document.getElementById('hintBtn'),
       answerForm: document.getElementById('answerForm'),
       answerInput: document.getElementById('answerInput'),
+      wrongEdgeFlash: document.getElementById('wrongEdgeFlash'),
       keypadToggleBtn: document.getElementById('keypadToggleBtn'),
       mathKeypad: document.getElementById('mathKeypad'),
       mathKeypadExtras: document.getElementById('mathKeypadExtras'),
@@ -494,6 +495,27 @@
       els.mathKeypad.hidden = true;
     }
 
+    function triggerWrongEdgeFlash() {
+      const overlay = els.wrongEdgeFlash;
+      if (overlay) {
+        overlay.classList.remove('is-flashing');
+        void overlay.offsetWidth;
+        overlay.classList.add('is-flashing');
+      }
+      els.answerInput.classList.remove('is-wrong-shake');
+      void els.answerInput.offsetWidth;
+      els.answerInput.classList.add('is-wrong-shake');
+    }
+
+    if (els.wrongEdgeFlash) {
+      els.wrongEdgeFlash.addEventListener('animationend', () => {
+        els.wrongEdgeFlash.classList.remove('is-flashing');
+      });
+    }
+    els.answerInput.addEventListener('animationend', () => {
+      els.answerInput.classList.remove('is-wrong-shake');
+    });
+
     function handleMathKeyPress(key, replaceAll) {
       const input = els.answerInput;
       if (key === 'clear') {
@@ -732,6 +754,8 @@
 
       if (result.isCorrect) {
         closeMathKeypad();
+      } else {
+        triggerWrongEdgeFlash();
       }
 
       syncStatusTag(item.status);
