@@ -32,8 +32,16 @@
     const Scratchpad = MathPad.Scratchpad;
     const SessionManager = MathPad.SessionManager;
     const ParentDashboard = MathPad.ParentDashboard;
+    const CelebrationFX = MathPad.CelebrationFX;
 
     const sessionMgr = new SessionManager(Storage, MathEngine, Validator);
+    const celebrations = new CelebrationFX({
+      edgeEl: document.getElementById('correctEdgeFlash'),
+      canvas: document.getElementById('confettiCanvas'),
+      popupEl: document.getElementById('celebrationPop'),
+      imgEl: document.getElementById('celebrationImg'),
+      captionEl: document.getElementById('celebrationCaption')
+    });
 
     const els = {
       sessionMetaLabel: document.getElementById('sessionMetaLabel'),
@@ -495,16 +503,40 @@
       els.mathKeypad.hidden = true;
     }
 
+    let wrongEdgeTimer = null;
+    let wrongShakeTimer = null;
+
+    function clearWrongFlash() {
+      if (wrongEdgeTimer) {
+        clearTimeout(wrongEdgeTimer);
+        wrongEdgeTimer = null;
+      }
+      if (wrongShakeTimer) {
+        clearTimeout(wrongShakeTimer);
+        wrongShakeTimer = null;
+      }
+      if (els.wrongEdgeFlash) els.wrongEdgeFlash.classList.remove('is-flashing');
+      els.answerInput.classList.remove('is-wrong-shake');
+    }
+
     function triggerWrongEdgeFlash() {
+      celebrations.clearEdge();
+      clearWrongFlash();
       const overlay = els.wrongEdgeFlash;
       if (overlay) {
-        overlay.classList.remove('is-flashing');
         void overlay.offsetWidth;
         overlay.classList.add('is-flashing');
+        wrongEdgeTimer = setTimeout(() => {
+          overlay.classList.remove('is-flashing');
+          wrongEdgeTimer = null;
+        }, 1150);
       }
-      els.answerInput.classList.remove('is-wrong-shake');
       void els.answerInput.offsetWidth;
       els.answerInput.classList.add('is-wrong-shake');
+      wrongShakeTimer = setTimeout(() => {
+        els.answerInput.classList.remove('is-wrong-shake');
+        wrongShakeTimer = null;
+      }, 420);
     }
 
     if (els.wrongEdgeFlash) {
@@ -609,6 +641,9 @@
       syncAnswerInputMode(q);
       renderMathKeypadExtras(q);
       closeMathKeypad();
+      clearWrongFlash();
+      celebrations.clearEdge();
+      celebrations.dismissPopup();
       renderQuickKeys(q.quickKeys);
 
       els.answerFeedback.textContent = '';
@@ -754,6 +789,8 @@
 
       if (result.isCorrect) {
         closeMathKeypad();
+        clearWrongFlash();
+        celebrations.triggerCorrect();
       } else {
         triggerWrongEdgeFlash();
       }
