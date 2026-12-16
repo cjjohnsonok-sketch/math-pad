@@ -89,9 +89,12 @@
             type="text"
             id="answerInput"
             class="answer-input"
-            placeholder="Type final answer..."
-            inputmode="text"
+            placeholder="Tap to enter answer..."
+            inputmode="none"
           />
+          <button type="button" id="keypadToggleBtn" class="icon-btn" title="Open touch number pad" aria-label="Open touch number pad">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="8" y1="6" x2="16" y2="6"/><circle cx="8.5" cy="11" r="0.9" fill="currentColor"/><circle cx="12" cy="11" r="0.9" fill="currentColor"/><circle cx="15.5" cy="11" r="0.9" fill="currentColor"/><circle cx="8.5" cy="14.5" r="0.9" fill="currentColor"/><circle cx="12" cy="14.5" r="0.9" fill="currentColor"/><circle cx="15.5" cy="14.5" r="0.9" fill="currentColor"/><circle cx="12" cy="18" r="0.9" fill="currentColor"/></svg>
+          </button>
           <button type="button" id="hintBtn" class="ghost-btn" title="Show a hint">Hint</button>
           <button type="submit" id="checkAnswerBtn" class="primary-btn">Check</button>
           <button type="button" id="advanceBtn" class="success-btn" hidden>Next &rarr;</button>
@@ -192,6 +195,33 @@
 
       <div id="inputBadge" class="input-badge" aria-live="polite">
         Show your work here — Surface Pen or mouse ready
+      </div>
+
+      <!-- Floating Surface Touch Math Keypad -->
+      <div id="mathKeypad" class="math-keypad" role="dialog" aria-label="Touch numeric keypad" hidden>
+        <div class="math-keypad-header">
+          <span class="math-keypad-title">Number Pad</span>
+          <div class="math-keypad-header-actions">
+            <button type="button" id="useOsKeyboardBtn" class="keypad-mini-btn" title="Switch to full Windows touch keyboard">⌨ Keyboard</button>
+            <button type="button" id="closeMathKeypadBtn" class="keypad-mini-btn" aria-label="Close number pad">✕</button>
+          </div>
+        </div>
+        <div id="mathKeypadExtras" class="math-keypad-extras"></div>
+        <div id="mathKeypadGrid" class="math-keypad-grid">
+          <button type="button" class="math-key" data-math-key="1">1</button>
+          <button type="button" class="math-key" data-math-key="2">2</button>
+          <button type="button" class="math-key" data-math-key="3">3</button>
+          <button type="button" class="math-key" data-math-key="4">4</button>
+          <button type="button" class="math-key" data-math-key="5">5</button>
+          <button type="button" class="math-key" data-math-key="6">6</button>
+          <button type="button" class="math-key" data-math-key="7">7</button>
+          <button type="button" class="math-key" data-math-key="8">8</button>
+          <button type="button" class="math-key" data-math-key="9">9</button>
+          <button type="button" class="math-key math-key-util" data-math-key="clear">Clear</button>
+          <button type="button" class="math-key" data-math-key="0">0</button>
+          <button type="button" class="math-key math-key-util" data-math-key="back" aria-label="Backspace">⌫</button>
+        </div>
+        <button type="button" id="mathKeypadSubmitBtn" class="primary-btn math-keypad-submit">Check Answer ✓</button>
       </div>
     </main>
   </div>

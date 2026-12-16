@@ -61,6 +61,13 @@
       hintBtn: document.getElementById('hintBtn'),
       answerForm: document.getElementById('answerForm'),
       answerInput: document.getElementById('answerInput'),
+      keypadToggleBtn: document.getElementById('keypadToggleBtn'),
+      mathKeypad: document.getElementById('mathKeypad'),
+      mathKeypadExtras: document.getElementById('mathKeypadExtras'),
+      mathKeypadGrid: document.getElementById('mathKeypadGrid'),
+      mathKeypadSubmitBtn: document.getElementById('mathKeypadSubmitBtn'),
+      useOsKeyboardBtn: document.getElementById('useOsKeyboardBtn'),
+      closeMathKeypadBtn: document.getElementById('closeMathKeypadBtn'),
       checkAnswerBtn: document.getElementById('checkAnswerBtn'),
       advanceBtn: document.getElementById('advanceBtn'),
       quickKeysBar: document.getElementById('quickKeysBar'),
@@ -129,7 +136,8 @@
       savedTab: 'sessions',
       savedProfileScope: 'current',
       workFilter: 'all',
-      lastSummaryMissedTopics: []
+      lastSummaryMissedTopics: [],
+      preferOsKeyboard: false
     };
 
     const pad = new Scratchpad({
@@ -145,6 +153,9 @@
       },
       onInputEvent: (info) => {
         updateInputBadge(info);
+        if (info.type === 'active' && !els.mathKeypad.hidden) {
+          els.mathKeypad.hidden = true;
+        }
       }
     });
 
@@ -403,6 +414,123 @@
       });
     }
 
+    function syncAnswerInputMode(q) {
+      const ansType = q && q.answer ? q.answer.type : 'integer';
+      if (ansType === 'text') {
+        els.answerInput.setAttribute('inputmode', 'text');
+        return;
+      }
+      if (uiState.preferOsKeyboard) {
+        const osMode = ansType === 'integer' ? 'numeric' : ansType === 'decimal' ? 'decimal' : 'text';
+        els.answerInput.setAttribute('inputmode', osMode);
+      } else {
+        // Suppress the oversized OS soft keyboard when our built-in touch math keypad is active
+        els.answerInput.setAttribute('inputmode', 'none');
+      }
+    }
+
+    function renderMathKeypadExtras(q) {
+      const ansType = q && q.answer ? q.answer.type : 'integer';
+      const box = els.mathKeypadExtras;
+      box.innerHTML = '';
+
+      let extras = [];
+      if (ansType === 'comparison') {
+        extras = [
+          { key: '<', label: '<', replace: true },
+          { key: '>', label: '>', replace: true },
+          { key: '=', label: '=', replace: true }
+        ];
+      } else if (ansType === 'fraction') {
+        extras = [
+          { key: '/', label: '/' },
+          { key: ' ', label: 'Space (1 1/2)' },
+          { key: '.', label: '.' }
+        ];
+      } else if (ansType === 'remainder') {
+        extras = [
+          { key: ' R', label: 'R (Remainder)' },
+          { key: '.', label: '.' }
+        ];
+      } else if (ansType === 'decimal') {
+        extras = [
+          { key: '.', label: '.' },
+          { key: '-', label: '−' }
+        ];
+      } else {
+        extras = [
+          { key: '.', label: '.' },
+          { key: '/', label: '/' },
+          { key: ' R', label: 'R' }
+        ];
+      }
+
+      extras.forEach((item) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'math-key';
+        btn.dataset.mathKey = item.key;
+        if (item.replace) btn.dataset.replaceAll = 'true';
+        btn.textContent = item.label;
+        box.appendChild(btn);
+      });
+    }
+
+    function openMathKeypad() {
+      const item = sessionMgr.getCurrentItem();
+      const q = item ? item.question : null;
+      if (q && q.answer && q.answer.type === 'text') {
+        // Text-answer custom questions use the full OS keyboard
+        els.mathKeypad.hidden = true;
+        return;
+      }
+      uiState.preferOsKeyboard = false;
+      syncAnswerInputMode(q);
+      renderMathKeypadExtras(q);
+      els.mathKeypad.hidden = false;
+    }
+
+    function closeMathKeypad() {
+      els.mathKeypad.hidden = true;
+    }
+
+    function handleMathKeyPress(key, replaceAll) {
+      const input = els.answerInput;
+      if (key === 'clear') {
+        input.value = '';
+        input.focus();
+        return;
+      }
+      if (key === 'back') {
+        const start = input.selectionStart != null ? input.selectionStart : input.value.length;
+        const end = input.selectionEnd != null ? input.selectionEnd : input.value.length;
+        if (start !== end) {
+          input.value = input.value.slice(0, start) + input.value.slice(end);
+          input.setSelectionRange(start, start);
+        } else if (start > 0) {
+          input.value = input.value.slice(0, start - 1) + input.value.slice(start);
+          input.setSelectionRange(start - 1, start - 1);
+        }
+        input.focus();
+        return;
+      }
+      if (replaceAll) {
+        input.value = key;
+        input.focus();
+        return;
+      }
+      const start = input.selectionStart != null ? input.selectionStart : input.value.length;
+      const end = input.selectionEnd != null ? input.selectionEnd : input.value.length;
+      input.value = input.value.slice(0, start) + key + input.value.slice(end);
+      const nextPos = start + key.length;
+      try {
+        input.setSelectionRange(nextPos, nextPos);
+      } catch {
+        // Ignore selection errors on unsupported input types
+      }
+      input.focus();
+    }
+
     function syncAdvanceButton(item) {
       const session = sessionMgr.session;
       if (!session || !item) return;
@@ -454,7 +582,11 @@
 
       els.hint.textContent = q.hint || '';
       els.hint.hidden = true;
-      els.answerInput.placeholder = q.placeholder || 'Type final answer...';
+      els.answerInput.placeholder = q.placeholder || 'Tap to enter answer...';
+      uiState.preferOsKeyboard = false;
+      syncAnswerInputMode(q);
+      renderMathKeypadExtras(q);
+      closeMathKeypad();
       renderQuickKeys(q.quickKeys);
 
       els.answerFeedback.textContent = '';
@@ -520,6 +652,61 @@
       }
     });
 
+    // ---- Touch Math Keypad Events ----
+    els.answerInput.addEventListener('pointerdown', () => {
+      if (!uiState.preferOsKeyboard) {
+        openMathKeypad();
+      }
+    });
+
+    els.answerInput.addEventListener('focus', () => {
+      if (!uiState.preferOsKeyboard) {
+        openMathKeypad();
+      }
+    });
+
+    els.keypadToggleBtn.addEventListener('click', () => {
+      if (els.mathKeypad.hidden) {
+        openMathKeypad();
+        els.answerInput.focus();
+      } else {
+        closeMathKeypad();
+      }
+    });
+
+    els.closeMathKeypadBtn.addEventListener('click', () => closeMathKeypad());
+
+    els.useOsKeyboardBtn.addEventListener('click', () => {
+      const item = sessionMgr.getCurrentItem();
+      uiState.preferOsKeyboard = true;
+      closeMathKeypad();
+      syncAnswerInputMode(item ? item.question : null);
+      els.answerInput.blur();
+      setTimeout(() => els.answerInput.focus(), 40);
+    });
+
+    // Prevent pointerdown on keypad keys from blurring the answer input or leaking to canvas
+    els.mathKeypad.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      if (e.target.closest('button')) {
+        e.preventDefault();
+      }
+    });
+
+    els.mathKeypad.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-math-key]');
+      if (!btn) return;
+      handleMathKeyPress(btn.dataset.mathKey, btn.dataset.replaceAll === 'true');
+    });
+
+    els.mathKeypadSubmitBtn.addEventListener('click', () => {
+      if (typeof els.answerForm.requestSubmit === 'function') {
+        els.answerForm.requestSubmit();
+      } else {
+        els.answerForm.dispatchEvent(new Event('submit', { cancelable: true }));
+      }
+    });
+
     // ---- Hint & Answer Checking ----
     els.hintBtn.addEventListener('click', async () => {
       els.hint.hidden = !els.hint.hidden;
@@ -542,6 +729,10 @@
 
       els.answerFeedback.textContent = result.feedback;
       els.answerFeedback.classList.add(result.isCorrect ? 'is-correct' : 'is-wrong');
+
+      if (result.isCorrect) {
+        closeMathKeypad();
+      }
 
       syncStatusTag(item.status);
       syncAdvanceButton(item);
@@ -599,6 +790,7 @@
 
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
+        closeMathKeypad();
         els.setupModal.hidden = true;
         els.summaryModal.hidden = true;
         els.savedModal.hidden = true;
