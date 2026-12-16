@@ -249,32 +249,31 @@
       this.strokes.push(this.activeStroke);
       this._emitHistory();
 
-      // Render initial dot immediately so tapping a decimal point or i-dot works crisply!
-      this.renderAllStrokes();
+      // Render initial dot immediately without redrawing the whole page (zero pen-down lag)
+      this._drawInitialDot(this.activeStroke);
     }
 
     _onPointerMove(e) {
       if (this.activePointerId !== e.pointerId || !this.activeStroke) return;
       e.preventDefault();
 
-      // Surface Pen digitizers deliver high-frequency coalesced events for smooth handwriting
+      // Surface Pen digitizers deliver high-frequency coalesced events (120-240Hz)
       const events = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [e];
       const list = events && events.length ? events : [e];
 
-      let added = false;
+      const startIndex = this.activeStroke.points.length;
       for (let i = 0; i < list.length; i++) {
         const pt = this._toCanvasPoint(list[i]);
         const prev = this.activeStroke.points[this.activeStroke.points.length - 1];
         const dx = pt.x - prev.x;
         const dy = pt.y - prev.y;
-        if (dx * dx + dy * dy >= 0.75) {
+        if (dx * dx + dy * dy >= 0.5) {
           this.activeStroke.points.push(pt);
-          added = true;
         }
       }
 
-      if (added) {
-        this._drawStrokeIncremental(this.activeStroke);
+      if (this.activeStroke.points.length > startIndex) {
+        this._drawStrokeIncremental(this.activeStroke, startIndex);
       }
     }
 
@@ -283,8 +282,13 @@
       this.activePointerId = null;
 
       if (this.activeStroke) {
+        const finished = this.activeStroke;
         this.activeStroke = null;
-        this.renderAllStrokes();
+        if (finished.tool === 'highlighter') {
+          this.renderAllStrokes();
+        } else {
+          this._drawStrokeEndCap(finished);
+        }
         this.onStrokesChange();
       }
     }
@@ -363,7 +367,26 @@
       ctx.restore();
     }
 
-    _drawStrokeIncremental(stroke) {
+    _drawInitialDot(stroke) {
+      if (!stroke || !stroke.points || !stroke.points.length) return;
+      if (stroke.tool === 'highlighter') {
+        this.renderAllStrokes();
+        return;
+      }
+      const pt = stroke.points[0];
+      const ctx = this.inkCtx;
+      ctx.save();
+      ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      this._configureContextForStroke(ctx, stroke);
+      const radius = Math.max(1.2, this._computeSegmentWidth(stroke, pt.p) / 2);
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, radius, 0, Math.PI * 2);
+      ctx.fillStyle = stroke.tool === 'eraser' ? '#000' : stroke.color;
+      ctx.fill();
+      ctx.restore();
+    }
+
+    _drawStrokeIncremental(stroke, fromIndex) {
       // Highlighter looks cleaner when redrawn as a single transparent path (avoids overlapping blotches)
       if (stroke.tool === 'highlighter') {
         this.renderAllStrokes();
@@ -378,25 +401,46 @@
       ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
       this._configureContextForStroke(ctx, stroke);
 
-      const n = pts.length;
-      const p0 = pts[Math.max(0, n - 3)];
-      const p1 = pts[n - 2];
-      const p2 = pts[n - 1];
+      // Render EVERY newly added coalesced segment (prevents dotted gaps on 120-240Hz Surface Pen!)
+      const start = Math.max(1, fromIndex || 1);
+      for (let i = start; i < pts.length; i++) {
+        const p0 = pts[Math.max(0, i - 2)];
+        const p1 = pts[i - 1];
+        const p2 = pts[i];
 
-      const mid1x = (p0.x + p1.x) / 2;
-      const mid1y = (p0.y + p1.y) / 2;
-      const mid2x = (p1.x + p2.x) / 2;
-      const mid2y = (p1.y + p2.y) / 2;
+        const mid1x = (p0.x + p1.x) / 2;
+        const mid1y = (p0.y + p1.y) / 2;
+        const mid2x = (p1.x + p2.x) / 2;
+        const mid2y = (p1.y + p2.y) / 2;
 
-      ctx.lineWidth = this._computeSegmentWidth(stroke, p1.p);
-      ctx.beginPath();
-      if (n === 2) {
-        ctx.moveTo(p1.x, p1.y);
-        ctx.lineTo(p2.x, p2.y);
-      } else {
-        ctx.moveTo(mid1x, mid1y);
-        ctx.quadraticCurveTo(p1.x, p1.y, mid2x, mid2y);
+        ctx.lineWidth = this._computeSegmentWidth(stroke, p1.p);
+        ctx.beginPath();
+        if (i === 1) {
+          ctx.moveTo(p1.x, p1.y);
+          ctx.lineTo(mid2x, mid2y);
+        } else {
+          ctx.moveTo(mid1x, mid1y);
+          ctx.quadraticCurveTo(p1.x, p1.y, mid2x, mid2y);
+        }
+        ctx.stroke();
       }
+      ctx.restore();
+    }
+
+    _drawStrokeEndCap(stroke) {
+      const pts = stroke && stroke.points;
+      if (!pts || pts.length < 2) return;
+      const ctx = this.inkCtx;
+      ctx.save();
+      ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      this._configureContextForStroke(ctx, stroke);
+
+      const lastPrev = pts[pts.length - 2];
+      const lastPt = pts[pts.length - 1];
+      ctx.lineWidth = this._computeSegmentWidth(stroke, lastPt.p);
+      ctx.beginPath();
+      ctx.moveTo((lastPrev.x + lastPt.x) / 2, (lastPrev.y + lastPt.y) / 2);
+      ctx.lineTo(lastPt.x, lastPt.y);
       ctx.stroke();
       ctx.restore();
     }
