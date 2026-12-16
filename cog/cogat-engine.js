@@ -2443,7 +2443,53 @@
       render();
     });
 
-    document.getElementById('question-card').addEventListener('click', e => {
+    const questionCardEl = document.getElementById('question-card');
+    let activeChoiceTouch = null;
+    let suppressChoiceClickUntil = 0;
+
+    function selectChoiceByIndex(choiceIdx) {
+      const q = getFilteredQuestions()[state.currentIdx];
+      if (!q) return;
+      if (state.submitted || (state.mode === 'study' && state.checked[q.id])) return;
+      state.answers[q.id] = Number(choiceIdx);
+      render();
+    }
+
+    // Dedicated touch/pen tap handling with generous finger-roll tolerance (prevents Surface touch micro-drags from canceling taps)
+    questionCardEl.addEventListener('pointerdown', e => {
+      if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return;
+      const choiceBtn = e.target.closest('[data-choice]');
+      if (!choiceBtn) {
+        activeChoiceTouch = null;
+        return;
+      }
+      activeChoiceTouch = {
+        pointerId: e.pointerId,
+        choiceIdx: Number(choiceBtn.dataset.choice),
+        x: e.clientX,
+        y: e.clientY
+      };
+      choiceBtn.classList.add('is-touch-pressed');
+    }, { passive: true });
+
+    questionCardEl.addEventListener('pointerup', e => {
+      if (!activeChoiceTouch || activeChoiceTouch.pointerId !== e.pointerId) return;
+      const tap = activeChoiceTouch;
+      activeChoiceTouch = null;
+      const moved = Math.hypot(e.clientX - tap.x, e.clientY - tap.y);
+      questionCardEl.querySelectorAll('.choice-btn.is-touch-pressed').forEach(el => el.classList.remove('is-touch-pressed'));
+      if (moved <= 22) {
+        suppressChoiceClickUntil = Date.now() + 450;
+        selectChoiceByIndex(tap.choiceIdx);
+      }
+    });
+
+    questionCardEl.addEventListener('pointercancel', () => {
+      activeChoiceTouch = null;
+      questionCardEl.querySelectorAll('.choice-btn.is-touch-pressed').forEach(el => el.classList.remove('is-touch-pressed'));
+    });
+
+    questionCardEl.addEventListener('click', e => {
       const q = getFilteredQuestions()[state.currentIdx];
       if (!q) return;
 
@@ -2456,9 +2502,8 @@
 
       const choiceBtn = e.target.closest('[data-choice]');
       if (choiceBtn) {
-        if (state.submitted || (state.mode === 'study' && state.checked[q.id])) return;
-        state.answers[q.id] = Number(choiceBtn.dataset.choice);
-        render();
+        if (Date.now() < suppressChoiceClickUntil) return;
+        selectChoiceByIndex(choiceBtn.dataset.choice);
       }
     });
 
