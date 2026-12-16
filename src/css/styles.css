@@ -131,6 +131,28 @@ body {
   opacity: 0.85;
 }
 
+.cog-nav-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1.5px solid #c4b5fd;
+  background: #7c3aed;
+  color: #ffffff;
+  font-size: 0.84rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.1s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+
+.cog-nav-btn:hover {
+  background: #6d28d9;
+}
+
 .brand-icon {
   width: 34px;
   height: 34px;
@@ -2388,6 +2410,7 @@ body {
 
 /* Dark Topbar Clickable Buttons */
 .profile-pill-btn,
+.cog-nav-btn,
 .action-btn,
 .progress-dot,
 .topbar .icon-btn {
@@ -2395,6 +2418,7 @@ body {
 }
 
 .profile-pill-btn:hover:not(:disabled),
+.cog-nav-btn:hover:not(:disabled),
 .action-btn:hover:not(:disabled),
 .progress-dot:hover:not(:disabled),
 .topbar .icon-btn:hover:not(:disabled) {
@@ -2403,6 +2427,7 @@ body {
 }
 
 .profile-pill-btn:active:not(:disabled),
+.cog-nav-btn:active:not(:disabled),
 .action-btn:active:not(:disabled),
 .progress-dot:active:not(:disabled),
 .topbar .icon-btn:active:not(:disabled) {

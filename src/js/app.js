@@ -46,6 +46,7 @@
     const els = {
       sessionMetaLabel: document.getElementById('sessionMetaLabel'),
       profileSwitchBtn: document.getElementById('profileSwitchBtn'),
+      cogTestBtn: document.getElementById('cogTestBtn'),
       activeProfileAvatar: document.getElementById('activeProfileAvatar'),
       activeProfileName: document.getElementById('activeProfileName'),
       prevBtn: document.getElementById('prevQuestionBtn'),
@@ -671,11 +672,20 @@
       syncAdvanceButton(item);
     }
 
-    // ---- Topbar Profile Switcher & Parent Dashboard ----
+    // ---- Topbar Profile Switcher, COG Test & Parent Dashboard ----
     els.profileSwitchBtn.addEventListener('click', async () => {
       await persistCurrentWork();
       await parentDashboard.openProfileSwitcher();
     });
+
+    if (els.cogTestBtn) {
+      els.cogTestBtn.addEventListener('click', async () => {
+        await persistCurrentWork();
+        const grade = uiState.activeProfile ? String(uiState.activeProfile.grade) : '4';
+        const levelParam = grade === '5' ? '5th' : 'mixed';
+        global.location.href = `cog/index.html?level=${levelParam}&back=../index.html`;
+      });
+    }
 
     els.parentDashBtn.addEventListener('click', async () => {
       await persistCurrentWork();
