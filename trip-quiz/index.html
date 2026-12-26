@@ -613,7 +613,7 @@
 
   <script src="trip-photos.js"></script>
   <script src="qr.js"></script>
-  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="mqtt-lite.js"></script>
   <script>
     (function () {
       const PALETTE = ["#38bdf8", "#fbbf24", "#fb7185", "#34d399", "#a78bfa", "#fb923c", "#f472b6", "#a3e635"];
@@ -621,7 +621,11 @@
         6: [10, 16, 24, 36, 56, 96],
         8: [8, 12, 18, 26, 38, 56, 84, 128]
       };
-      const PEER_PREFIX = "ptq-cjj-2026-";
+      const TOPIC_PREFIX = "ptq26/cjj/";
+      const BROKERS = [
+        "wss://broker.emqx.io:8084/mqtt",
+        "wss://broker.hivemq.com:8884/mqtt"
+      ];
       const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ";
 
       const ALL_PHOTOS = Array.isArray(window.TRIP_PHOTOS) ? window.TRIP_PHOTOS.slice() : [];
@@ -750,10 +754,11 @@
       // mode: "home" | "solo" | "host" | "guest"
       let appMode = "home";
       let myPlayerId = null;
-      let peer = null;
-      let hostConns = new Map(); // peerId -> DataConnection
-      let guestConn = null;
+      let mqttClient = null;
+      let guestJoinTimer = null;
+      let guestRetryTimer = null;
       let roomCode = "";
+      let activeBrokerIdx = 0;
 
       // Authoritative state (owned by host or solo; mirrored to guests)
       let hostState = null;
@@ -761,15 +766,16 @@
 
       function createInitialHostState(isLive) {
         return {
+          hostEpoch: Date.now(),
           phase: "lobby", // lobby | playing | finale
           roomCode: isLive ? roomCode : "",
           isLive,
           totalPhotos: ALL_PHOTOS.length,
           settings: { roundLimit: ALL_PHOTOS.length, stepCount: 6 },
           players: isLive ? [] : [
-            { id: 1, name: "Player 1", color: PALETTE[0], score: 0, wins: 0, isDevice: false },
-            { id: 2, name: "Player 2", color: PALETTE[1], score: 0, wins: 0, isDevice: false },
-            { id: 3, name: "Player 3", color: PALETTE[2], score: 0, wins: 0, isDevice: false }
+            { id: 1, clientId: "", name: "Player 1", color: PALETTE[0], score: 0, wins: 0, isDevice: false },
+            { id: 2, clientId: "", name: "Player 2", color: PALETTE[1], score: 0, wins: 0, isDevice: false },
+            { id: 3, clientId: "", name: "Player 3", color: PALETTE[2], score: 0, wins: 0, isDevice: false }
           ],
           nextPlayerId: isLive ? 1 : 4,
           deck: [],
@@ -799,12 +805,21 @@
           };
         }
         return {
+          hostEpoch: s.hostEpoch,
           phase: s.phase,
           roomCode: s.roomCode,
           isLive: s.isLive,
           totalPhotos: s.totalPhotos,
           settings: { ...s.settings },
-          players: s.players.map((p) => ({ id: p.id, name: p.name, color: p.color, score: p.score, wins: p.wins, isDevice: p.isDevice })),
+          players: s.players.map((p) => ({
+            id: p.id,
+            clientId: p.clientId || "",
+            name: p.name,
+            color: p.color,
+            score: p.score,
+            wins: p.wins,
+            isDevice: p.isDevice
+          })),
           roundIndex: s.roundIndex,
           totalRounds: s.deck.length,
           stepIndex: s.stepIndex,
@@ -835,23 +850,22 @@
         return c;
       }
 
+      function stateTopic(code) { return `${TOPIC_PREFIX}${code}/state`; }
+      function actionTopic(code) { return `${TOPIC_PREFIX}${code}/actions`; }
+
       function broadcastFromHost() {
         if (!hostState) return;
         const snap = buildPublicSnapshot(hostState);
         applyViewState(snap);
-        if (appMode === "host") {
-          for (const conn of hostConns.values()) {
-            if (conn.open) {
-              try { conn.send({ kind: "state", state: snap }); } catch {}
-            }
-          }
+        if (appMode === "host" && mqttClient && mqttClient.connected && roomCode) {
+          mqttClient.publish(stateTopic(roomCode), JSON.stringify(snap), true);
         }
       }
 
-      function dispatchAction(action, fromPeerConn = null) {
+      function dispatchAction(action) {
         if (appMode === "guest") {
-          if (guestConn && guestConn.open) {
-            guestConn.send({ kind: "action", action });
+          if (mqttClient && mqttClient.connected && roomCode) {
+            mqttClient.publish(actionTopic(roomCode), JSON.stringify(action), false);
           }
           return;
         }
@@ -871,9 +885,10 @@
               p = { id: s.nextPlayerId++, clientId, name, color: nextColor(s.players), score: 0, wins: 0, isDevice: true };
               s.players.push(p);
             }
-            if (fromPeerConn && fromPeerConn.open) {
-              fromPeerConn.send({ kind: "joined", playerId: p.id });
-            }
+            break;
+          }
+          case "syncRequest": {
+            // Re-broadcast current state to any newly joined/reconnected device
             break;
           }
           case "addLocalPlayer": {
@@ -1026,7 +1041,7 @@
         });
       }
 
-      // ===== PEERJS LIVE MULTI-DEVICE NETWORKING =====
+      // ===== WEBSOCKET LIVE MULTI-DEVICE NETWORKING (Zero NAT/Cellular issues!) =====
       function setConnStatus(show, stateKind, text) {
         const chip = document.getElementById("conn-chip");
         const dot = document.getElementById("conn-dot");
@@ -1036,12 +1051,15 @@
       }
 
       function cleanupNetwork() {
-        try { if (guestConn) guestConn.close(); } catch {}
-        guestConn = null;
-        for (const c of hostConns.values()) { try { c.close(); } catch {} }
-        hostConns.clear();
-        try { if (peer) peer.destroy(); } catch {}
-        peer = null;
+        clearTimeout(guestJoinTimer);
+        clearInterval(guestRetryTimer);
+        if (appMode === "host" && mqttClient && mqttClient.connected && roomCode) {
+          try { mqttClient.publish(stateTopic(roomCode), "", true); } catch {}
+        }
+        if (mqttClient) {
+          try { mqttClient.close(); } catch {}
+          mqttClient = null;
+        }
         setConnStatus(false, "ok", "");
       }
 
@@ -1051,65 +1069,57 @@
         return code;
       }
 
-      const PEER_CONFIG = {
-        config: {
-          iceServers: [
-            { urls: "stun:stun.l.google.com:19302" },
-            { urls: "stun:stun1.l.google.com:19302" },
-            { urls: "stun:stun2.l.google.com:19302" }
-          ]
-        }
-      };
-
-      function startHostRoom() {
+      function startHostRoom(brokerIdx = 0) {
         cleanupNetwork();
-        if (typeof Peer === "undefined") {
-          alert("Live rooms need an internet connection. Switching to offline Single-Screen mode!");
-          startSoloMode();
-          return;
-        }
         appMode = "host";
         myPlayerId = null;
-        roomCode = genRoomCode();
+        activeBrokerIdx = brokerIdx;
+        if (!roomCode) roomCode = genRoomCode();
         hostState = createInitialHostState(true);
-        setConnStatus(true, "warn", "Creating live room...");
+        setConnStatus(true, "warn", "Opening live room...");
         broadcastFromHost();
 
-        const peerId = PEER_PREFIX + roomCode;
-        peer = new Peer(peerId, PEER_CONFIG);
+        let openedOnce = false;
+        const fallbackTimer = setTimeout(() => {
+          if (!openedOnce && brokerIdx + 1 < BROKERS.length && appMode === "host") {
+            startHostRoom(brokerIdx + 1);
+          }
+        }, 4500);
 
-        peer.on("open", () => {
-          setConnStatus(true, "ok", `Room ${roomCode} Live`);
-          renderRoomInvite();
-        });
-
-        peer.on("connection", (conn) => {
-          conn.on("open", () => {
-            hostConns.set(conn.peer, conn);
-            conn.send({ kind: "state", state: buildPublicSnapshot(hostState) });
-          });
-          conn.on("data", (msg) => {
-            if (msg && msg.kind === "action" && msg.action) {
-              dispatchAction(msg.action, conn);
+        mqttClient = new window.MqttLiteClient(BROKERS[brokerIdx], {
+          onConnect() {
+            openedOnce = true;
+            clearTimeout(fallbackTimer);
+            setConnStatus(true, "ok", `Room ${roomCode} Live`);
+            mqttClient.subscribe(actionTopic(roomCode));
+            renderRoomInvite();
+            broadcastFromHost();
+          },
+          onMessage(topic, payloadStr) {
+            if (topic !== actionTopic(roomCode) || !payloadStr) return;
+            try {
+              const action = JSON.parse(payloadStr);
+              if (action && action.type) dispatchAction(action);
+            } catch {}
+          },
+          onDisconnect() {
+            if (appMode === "host") setConnStatus(true, "warn", `Reconnecting Room ${roomCode}...`);
+          },
+          onError() {
+            if (!openedOnce && brokerIdx + 1 < BROKERS.length && appMode === "host") {
+              clearTimeout(fallbackTimer);
+              startHostRoom(brokerIdx + 1);
             }
-          });
-          conn.on("close", () => hostConns.delete(conn.peer));
-          conn.on("error", () => hostConns.delete(conn.peer));
-        });
-
-        peer.on("error", (err) => {
-          if (err && err.type === "unavailable-id") {
-            startHostRoom();
-          } else {
-            setConnStatus(true, "err", "Room offline — still playable on this screen");
           }
         });
+        mqttClient.connect();
       }
 
       function renderRoomInvite() {
         document.getElementById("room-code-display").textContent = roomCode;
         const base = window.location.href.split("?")[0];
-        const inviteUrl = `${base}?r=${roomCode}`;
+        const bParam = activeBrokerIdx > 0 ? `&b=${activeBrokerIdx}` : "";
+        const inviteUrl = `${base}?r=${roomCode}${bParam}`;
         const qrBox = document.getElementById("qr-box");
         try {
           qrBox.innerHTML = window.QuizQR.renderQRToSVG(inviteUrl, 190);
@@ -1138,15 +1148,10 @@
         return id;
       }
 
-      function connectAsGuest(code, name) {
+      function connectAsGuest(code, name, brokerIdx = 0) {
         cleanupNetwork();
         const errEl = document.getElementById("join-err");
         errEl.classList.add("hidden");
-        if (typeof Peer === "undefined") {
-          errEl.textContent = "No internet connection detected for live rooms.";
-          errEl.classList.remove("hidden");
-          return;
-        }
         const cleanCode = code.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 4);
         if (cleanCode.length !== 4) {
           errEl.textContent = "Please enter the 4-letter Room Code.";
@@ -1161,52 +1166,77 @@
 
         appMode = "guest";
         roomCode = cleanCode;
+        activeBrokerIdx = brokerIdx;
+        myPlayerId = null;
         localStorage.setItem("ptq_name", name);
+        const cid = getClientId();
 
-        peer = new Peer(PEER_CONFIG);
-        let connected = false;
-        const timeout = setTimeout(() => {
-          if (!connected) {
+        let joinedConfirmed = false;
+
+        guestJoinTimer = setTimeout(() => {
+          if (!joinedConfirmed && appMode === "guest") {
+            if (brokerIdx + 1 < BROKERS.length) {
+              connectAsGuest(cleanCode, name, brokerIdx + 1);
+              return;
+            }
+            clearInterval(guestRetryTimer);
             btn.disabled = false;
             btn.textContent = "Join Live Room →";
-            errEl.textContent = `Could not find Room "${cleanCode}". Double-check the code on the host screen.`;
+            errEl.textContent = `Could not find Room "${cleanCode}". Make sure the host screen shows "Room ${cleanCode} Live" and try again.`;
             errEl.classList.remove("hidden");
             setConnStatus(true, "err", "Room not found");
           }
-        }, 10000);
+        }, 4500);
 
-        peer.on("open", () => {
-          guestConn = peer.connect(PEER_PREFIX + cleanCode, { reliable: true });
-          guestConn.on("open", () => {
-            connected = true;
-            clearTimeout(timeout);
-            btn.disabled = false;
-            btn.textContent = "Join Live Room →";
-            setConnStatus(true, "ok", `Connected • Room ${cleanCode}`);
-            guestConn.send({ kind: "action", action: { type: "joinDevice", name, clientId: getClientId() } });
-          });
-          guestConn.on("data", (msg) => {
-            if (!msg) return;
-            if (msg.kind === "joined") {
-              myPlayerId = msg.playerId;
-              if (renderedState) applyViewState(renderedState);
-            } else if (msg.kind === "state" && msg.state) {
-              applyViewState(msg.state);
+        const sendJoinPacket = () => {
+          if (mqttClient && mqttClient.connected) {
+            mqttClient.publish(actionTopic(cleanCode), JSON.stringify({ type: "joinDevice", name, clientId: cid }), false);
+          }
+        };
+
+        mqttClient = new window.MqttLiteClient(BROKERS[brokerIdx], {
+          onConnect() {
+            mqttClient.subscribe(stateTopic(cleanCode));
+            sendJoinPacket();
+            clearInterval(guestRetryTimer);
+            guestRetryTimer = setInterval(() => {
+              if (!joinedConfirmed && appMode === "guest") sendJoinPacket();
+              else clearInterval(guestRetryTimer);
+            }, 1500);
+          },
+          onMessage(topic, payloadStr) {
+            if (topic !== stateTopic(cleanCode) || !payloadStr) return;
+            try {
+              const snap = JSON.parse(payloadStr);
+              if (!snap || !snap.phase) return;
+              // Ignore stale retained room older than 6 hours
+              if (snap.hostEpoch && (Date.now() - snap.hostEpoch) > 6 * 3600 * 1000) return;
+
+              const me = (snap.players || []).find((p) => p.clientId === cid);
+              if (me) {
+                myPlayerId = me.id;
+                if (!joinedConfirmed) {
+                  joinedConfirmed = true;
+                  clearTimeout(guestJoinTimer);
+                  clearInterval(guestRetryTimer);
+                  btn.disabled = false;
+                  btn.textContent = "Join Live Room →";
+                  setConnStatus(true, "ok", `Connected • Room ${cleanCode}`);
+                }
+                applyViewState(snap);
+              } else {
+                // Room is live! Re-send join so host adds us right away
+                sendJoinPacket();
+              }
+            } catch {}
+          },
+          onDisconnect() {
+            if (appMode === "guest" && joinedConfirmed) {
+              setConnStatus(true, "warn", `Reconnecting Room ${cleanCode}...`);
             }
-          });
-          guestConn.on("close", () => {
-            setConnStatus(true, "err", "Host disconnected");
-          });
+          }
         });
-
-        peer.on("error", () => {
-          clearTimeout(timeout);
-          btn.disabled = false;
-          btn.textContent = "Join Live Room →";
-          errEl.textContent = `Could not connect to Room "${cleanCode}". Check signal and code.`;
-          errEl.classList.remove("hidden");
-          setConnStatus(true, "err", "Connection error");
-        });
+        mqttClient.connect();
       }
 
       // ===== VIEW RENDERER =====
@@ -1489,7 +1519,7 @@
         e.target.textContent = sfxOn ? "Sound: On" : "Sound: Off";
       });
 
-      document.getElementById("btn-choose-host").addEventListener("click", startHostRoom);
+      document.getElementById("btn-choose-host").addEventListener("click", () => { roomCode = ""; startHostRoom(0); });
       document.getElementById("btn-choose-solo").addEventListener("click", startSoloMode);
       document.getElementById("btn-choose-join").addEventListener("click", () => {
         const saved = localStorage.getItem("ptq_name") || "";
@@ -1500,11 +1530,13 @@
 
       document.getElementById("guest-join-form").addEventListener("submit", (e) => {
         e.preventDefault();
-        connectAsGuest(document.getElementById("join-code-input").value, document.getElementById("join-name-input").value.trim());
+        const urlB = Number(new URLSearchParams(window.location.search).get("b") || 0);
+        connectAsGuest(document.getElementById("join-code-input").value, document.getElementById("join-name-input").value.trim(), urlB || 0);
       });
 
       document.getElementById("btn-leave-lobby").addEventListener("click", () => {
         cleanupNetwork();
+        roomCode = "";
         appMode = "home";
         renderedState = null;
         showScreen("screen-home");
